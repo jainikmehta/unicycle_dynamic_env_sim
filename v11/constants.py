@@ -36,8 +36,8 @@ BRAKING_ACCELERATION = -2.5 # m/s^2, used for safety stop
 
 # --- NMPC Parameters ---
 Q_path = np.diag([0.5, 0.5]) # Weight for path tracking error
-Q_vel = 0.1 # Weight for maximizing forward velocity
-R = np.diag([0.1, 0.05]) # Weight for control inputs
+Q_vel = 1 # Weight for maximizing forward velocity
+R = np.diag([0.001, 0.005]) # Weight for control inputs
 D_SAFE = 1.0 # Safety distance
 CBF_GAMMA = 1.0 # CBF parameter
 

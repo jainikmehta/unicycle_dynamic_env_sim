@@ -36,7 +36,7 @@ def nmpc_solver(robot_state, x_ref, dynamic_obstacles, static_obstacles, initial
     x0 = robot_state
     X_ref = x_ref
 
-    # --- Cost function: path tracking + (optional) velocity term + control effort ---
+    # --- Cost function: path tracking + velocity term + control effort ---
     cost = 0
     for k in range(const.N):
         error = X[:2, k] - X_ref[:, k]
