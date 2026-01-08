@@ -12,16 +12,17 @@ class Grid:
         self.grid_height = int(y_lim / resolution)
         self.cells = np.zeros((self.grid_width, self.grid_height), dtype=int)
         
-        # Initialize with a border buffer to prevent spawning near walls
+        # Initialize a grid of resolution 1m by 1m (cell size is defined in constants.py) with a border buffer to prevent spawning near walls
         if border_width > 0:
             self.cells[0:border_width, :] = 1  # Left
             self.cells[-border_width:, :] = 1 # Right
             self.cells[:, 0:border_width] = 1  # Bottom
             self.cells[:, -border_width:] = 1 # Top
 
-    def mark_rect_as_occupied(self, x_start, y_start, w_cells, h_cells, safety_dist):
+    def mark_rect_as_occupied(self, x_start, y_start, w_cells, h_cells, spawn_margin):
+        # spawn_margin = const.ROBOT_RADIUS + const.D_SAFE + 0.5
         """Marks a rectangle plus a safety buffer as occupied."""
-        buffer_cells = int(np.ceil(safety_dist / self.resolution))
+        buffer_cells = int(np.ceil(spawn_margin / self.resolution))
         
         x_start_buf = max(0, x_start - buffer_cells)
         y_start_buf = max(0, y_start - buffer_cells)
@@ -30,9 +31,9 @@ class Grid:
         
         self.cells[x_start_buf:x_end_buf, y_start_buf:y_end_buf] = 1
 
-    def mark_circle_as_occupied(self, x, y, radius, safety_dist):
+    def mark_circle_as_occupied(self, x, y, radius, spawn_margin):
         """Marks a circular area plus a safety buffer as occupied."""
-        total_radius = radius + safety_dist
+        total_radius = radius + spawn_margin
         x_min_cell = int((x - total_radius) / self.resolution)
         x_max_cell = int((x + total_radius) / self.resolution)
         y_min_cell = int((y - total_radius) / self.resolution)
@@ -46,10 +47,13 @@ class Grid:
     def find_free_rect_space(self, w_cells, h_cells):
         """Finds a top-left cell index for a free rectangular area."""
         candidates = []
+        # grid_width and grid_height are number of cells in x and y directions
+        # w_cells and h_cells are width and height of rectangular obstacles in cells
         for r in range(self.grid_width - w_cells + 1):
             for c in range(self.grid_height - h_cells + 1):
                 if not np.any(self.cells[r:r+w_cells, c:c+h_cells]):
                     candidates.append((r, c))
+        # Each candidate is a (x_start_pos, y_start_pos) tuple
         return random.choice(candidates) if candidates else None
 
     def find_random_free_cell(self):

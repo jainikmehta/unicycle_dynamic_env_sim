@@ -35,10 +35,12 @@ class Goal:
 
 class DynamicObstacle:
     def __init__(self, x, y):
+        # Initialize dynamic obstacle at position (x, y) with random heading and velocity
         self.true_state = np.array([x, y, np.random.uniform(-np.pi, np.pi)])
         self.velocity = np.random.uniform(0.5, 2.0)
         self.radius = const.D_OBS_R
         self.measured_state = self.true_state.copy()
+        # Initial covariance matrix for position uncertainty
         self.cov = np.diag([const.OBSTACLE_POS_NOISE_STD**2, const.OBSTACLE_POS_NOISE_STD**2])
         self.predicted_path = np.zeros((2, const.N + 1))
         self.predicted_cov = [np.zeros((2,2)) for _ in range(const.N + 1)]
@@ -56,24 +58,33 @@ class DynamicObstacle:
     def update_state(self, dt, static_obstacles, x_lim, y_lim):
         next_x = self.true_state[0] + dt * self.velocity * np.cos(self.true_state[2])
         next_y = self.true_state[1] + dt * self.velocity * np.sin(self.true_state[2])
+        # Bounce off walls
         if not (self.radius < next_x < x_lim-self.radius and self.radius < next_y < y_lim-self.radius):
+            # Bounce off walls by reflecting heading by 180 degrees plus some noise
             self.true_state[2] += np.pi + np.random.uniform(-const.HEADING_NOISE_RANGE, const.HEADING_NOISE_RANGE)
             return
+        # Check collision with static obstacles
         for obs in static_obstacles:
             closest_x=np.clip(next_x, obs.center[0]-obs.width/2, obs.center[0]+obs.width/2)
             closest_y=np.clip(next_y, obs.center[1]-obs.height/2, obs.center[1]+obs.height/2)
+            # If collision, bounce off by reflecting heading by 180 degrees plus some noise
             if np.sqrt((next_x-closest_x)**2 + (next_y-closest_y)**2) < self.radius:
                 self.true_state[2] += np.pi + np.random.uniform(-const.HEADING_NOISE_RANGE, const.HEADING_NOISE_RANGE)
                 return
         self.true_state[0], self.true_state[1] = next_x, next_y
+        # Update the measured state after moving
         self.measure()
         self.true_trajectory.append(self.true_state.copy())
         self.measured_trajectory.append(self.measured_state.copy())
 
     def predict_future_path(self):
+        # Simple constant velocity model with growing uncertainty
+        # At t=0, predicted position is the measured position
         self.predicted_path[:, 0] = self.measured_state[:2]
         self.predicted_cov[0] = self.cov
+        # Assign random sigma bounds for each timestep in prediction horizon
         self.sigma_bounds = np.random.uniform(const.SIGMA_BOUND_LOWER, const.SIGMA_BOUND_UPPER, const.N + 1)
+        # Predict future positions and covariances
         for i in range(1, const.N + 1):
             self.predicted_path[0, i] = self.predicted_path[0, i-1] + const.DT * self.velocity * np.cos(self.measured_state[2])
             self.predicted_path[1, i] = self.predicted_path[1, i-1] + const.DT * self.velocity * np.sin(self.measured_state[2])
@@ -82,32 +93,48 @@ class DynamicObstacle:
 
 class StaticObstacle:
     def __init__(self, x, y, w, h):
-        self.center = np.array([x, y]); self.width = w; self.height = h
+        self.center = np.array([x, y])
+        self.width = w
+        self.height = h
 
 def setup_environment(grid):
+    # spawn_margin ensures obstacles, robot, and goal are not too close to each other
     spawn_margin = const.ROBOT_RADIUS + const.D_SAFE + 0.5
     static_obstacles = []
+    # L is number of static obstacles
     for _ in range(const.L):
-        w,h = np.random.uniform(5.0, 10.0), np.random.uniform(5.0, 10.0)
+        # Uniformly sample width and height between 5m and 10m for static obstacles dimensions
+        w, h = np.random.uniform(5.0, 10.0), np.random.uniform(5.0, 10.0)
+        # Number of cells occupied by rectangular static obstacle in grid
         w_cells, h_cells = int(np.ceil(w/grid.resolution)), int(np.ceil(h/grid.resolution))
+        # Find free space in grid that can fit the rectangular obstacle
         pos = grid.find_free_rect_space(w_cells, h_cells)
         if pos:
-            x_start,y_start=pos; center_x=(x_start+w_cells/2)*grid.resolution; center_y=(y_start+h_cells/2)*grid.resolution
-            obstacle = StaticObstacle(center_x, center_y, w, h); static_obstacles.append(obstacle)
+            x_start, y_start = pos 
+            center_x = (x_start+w_cells/2)*grid.resolution
+            center_y = (y_start+h_cells/2)*grid.resolution
+            obstacle = StaticObstacle(center_x, center_y, w, h) 
+            static_obstacles.append(obstacle)
+            # Mark the area plus safety buffer as occupied. 
+            # This is just for the visualization grid. The actual NMPC assumes smooth continuous obstacle.
             grid.mark_rect_as_occupied(x_start, y_start, w_cells, h_cells, spawn_margin)
             
     dynamic_obstacles = []
+    # K is number of dynamic obstacles
     for _ in range(const.K):
+        # Find a random free cell in the grid for circular obstacle placement
         obs_pos = grid.find_random_free_cell()
         if obs_pos is not None:
-            ox,oy=(obs_pos+0.5)*grid.resolution
-            dynamic_obstacles.append(DynamicObstacle(ox,oy))
-            grid.mark_circle_as_occupied(ox,oy,const.D_OBS_R, spawn_margin)
+            # constant 0.5 is added so that obstacle is centered in the cell
+            ox, oy = (obs_pos+0.5)*grid.resolution
+            dynamic_obstacles.append(DynamicObstacle(ox, oy))
+            grid.mark_circle_as_occupied(ox, oy, const.D_OBS_R, spawn_margin)
             
     goal_pos = grid.find_random_free_cell()
     if goal_pos is None: raise Exception("No space for goal.")
-    gx,gy=(goal_pos+0.5)*grid.resolution; goal=Goal(gx,gy)
-    grid.mark_circle_as_occupied(gx,gy,goal.radius, spawn_margin)
+    gx, gy = (goal_pos+0.5)*grid.resolution
+    goal=Goal(gx,gy)
+    grid.mark_circle_as_occupied(gx, gy, goal.radius, spawn_margin)
     
     robot=None
     for _ in range(100):
@@ -123,8 +150,10 @@ def setup_environment(grid):
     return robot, goal, static_obstacles, dynamic_obstacles
 
 def generate_reference_path(robot_state, full_path):
+    # Generate reference path for NMPC based on current robot position and full planned path
     ref_path = np.zeros((2, const.N + 1))
     current_pos = robot_state[:2]
+    # Compute distances from current position to all points in full_path
     distances = np.linalg.norm(full_path - current_pos, axis=1)
     closest_idx = np.argmin(distances)
     for i in range(const.N + 1):
@@ -150,7 +179,7 @@ def get_planner(robot, goal, static_obstacles, dynamic_obstacles):
                              bounds=[0, const.X_LIM, 0, const.Y_LIM])
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(prog = "NMPC Robot Simulation", description="Run NMPC Robot Simulation", epilog='Text at the bottom of help')
     parser.add_argument('--seed', type=int)
     
     # Arguments to override constants.py settings
@@ -190,18 +219,15 @@ if __name__ == "__main__":
         imageio = None
         plot_environment = None
 
-    # 3. Setup Random Seed
+    # 3. Setup Random Seed or Specified Seed
     seed = args.seed if args.seed is not None else random.randint(0, 10000)
     random.seed(seed); np.random.seed(seed)
     
     # 4. Setup Filenames with Directory
-    current_time = datetime.now().strftime("%Y%m%d_%H%M%S")
-    
+    current_date_time = datetime.now().strftime("%Y%m%d_%H%M%S")
     # Construct the full path using the provided log_dir
-    filename_base = f"log_{seed}_{current_time}.h5"
-    log_filename = os.path.join(args.log_dir, filename_base)
-    
-    anim_filename = f"simulation_{seed}_{current_time}.gif"
+    log_filename = os.path.join(args.log_dir, f"log_{seed}_{current_date_time}.h5")
+    anim_filename = os.path.join(args.log_dir, f"simulation_{seed}_{current_date_time}.gif")
 
     if not const.HEADLESS_MODE:
         print(f"--- Setting up Episode (Seed: {seed}) [Visualization ON] ---")
@@ -210,13 +236,14 @@ if __name__ == "__main__":
         print(f"--- Setting up Episode (Seed: {seed}) [Headless Mode] ---")
 
     try:
-        grid = Grid(const.X_LIM, const.Y_LIM, const.GRID_RESOLUTION, border_width=3)
+        # Defining grid just for environment setup i.e. placement of obstacles, robot, goal
+        grid = Grid(const.X_LIM, const.Y_LIM, const.GRID_RESOLUTION, border_width=const.BORDER_WIDTH)
         robot, goal, static_obstacles, dynamic_obstacles = setup_environment(grid)
         
         # Logger initializes based on const.LOGGING_ENABLED
         logger = DataLogger(log_filename)
         if const.LOGGING_ENABLED:
-            # print(f"Logging to: {log_filename}")
+            print(f"Logging to: {log_filename}")
             pass
         
         planner = get_planner(robot, goal, static_obstacles, dynamic_obstacles)
@@ -247,6 +274,8 @@ if __name__ == "__main__":
             if deviation or path_blocked:
                 planner.start = robot.state[:2]
                 new_path = planner.plan()
+                # If a new path is found, replace the old path
+                # Need to FIX: How do we make sure that new_path will not be blocked by dynamic obstacle? 
                 if new_path is not None:
                     path = new_path
 
