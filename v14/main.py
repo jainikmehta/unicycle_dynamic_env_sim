@@ -149,6 +149,10 @@ def setup_environment(grid):
     if robot is None: raise Exception("Could not place robot in a safe location.")
     return robot, goal, static_obstacles, dynamic_obstacles
 
+# The purpose of this function is to create a reference path for the NMPC solver. 
+# Reference path is different from the full path planned by the visibility graph planner. 
+# The full path planned by the visibility graph planner may be long and have many waypoints, 
+# while the NMPC only needs a short horizon reference path to follow.
 def generate_reference_path(robot_state, full_path):
     # Generate reference path for NMPC based on current robot position and full planned path
     ref_path = np.zeros((2, const.N + 1))
@@ -285,6 +289,8 @@ if __name__ == "__main__":
                 robot.state, x_ref, dynamic_obstacles, static_obstacles, initial_guess=last_successful_solve
             )
 
+            # If NMPC fails, apply emergency braking.
+            # This is a simple fallback strategy.
             if u_optimal is None:
                 u_optimal = np.array([const.BRAKING_ACCELERATION, 0.0])
                 cost_val = 1000.0
